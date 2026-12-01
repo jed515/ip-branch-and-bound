@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Integer Programming — Branch-and-Bound Solver & Visualizer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#172033',
+              950: '#0b1120',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom subtle scrollbars and crisp engineering details */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    .tree-node-card {
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .tree-node-card:hover {
+      transform: translateY(-2px);
+    }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.35); }
+      70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+    .active-step-pulse {
+      animation: pulseRing 1.6s infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-blue-100 selection:text-blue-900 min-h-screen flex flex-col">
+
+  <!-- Top Navigation & Control Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-mono font-bold text-sm shadow-sm">
+          B&amp;B
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+              Integer Programming Branch-and-Bound Visualizer
+            </h1>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
+              Exact 2D LP Engine
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">
+            Step-by-step LP relaxation, branching cuts, bounding, pruning &amp; search tree inspection
+          </p>
+        </div>
+      </div>
+
+      <!-- Playback Controls & GitHub Pages Guide Trigger -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+          <button id="btnStepBack" type="button" title="Step Backward"
+            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 hover:bg-white hover:text-slate-900 hover:shadow-2xs disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer flex items-center gap-1.5">
+            <span>&larr;</span>
+            <span>Back</span>
+          </button>
+          <button id="btnStepForward" type="button" title="Step Forward"
+            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-2xs disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer flex items-center gap-1.5">
+            <span>Step</span>
+            <span>&rarr;</span>
+          </button>
+          <button id="btnRunAll" type="button" title="Run All Steps to Completion"
+            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-800 hover:bg-white hover:shadow-2xs disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer flex items-center gap-1.5">
+            <span>&#9654;</span>
+            <span>Run All</span>
+          </button>
+          <button id="btnReset" type="button" title="Reset Search Tree"
+            class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:bg-white hover:text-rose-600 hover:shadow-2xs transition cursor-pointer flex items-center gap-1.5">
+            <span>&#8634;</span>
+            <span>Reset</span>
+          </button>
+        </div>
+
+        <button id="btnOpenGuide" type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 transition shadow-2xs cursor-pointer flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+          </svg>
+          <span>GitHub Pages Guide</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 space-y-6">
+
+    <!-- Top KPI / Bound Summary Bar -->
+    <section aria-label="Optimization Summary" class="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Progress</div>
+        <div class="mt-1 flex items-baseline justify-between">
+          <span id="kpiStep" class="text-xl sm:text-2xl font-bold font-mono text-slate-900">0 / 0</span>
+          <span id="kpiPhase" class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Ready</span>
+        </div>
+        <div class="mt-2.5 w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+          <div id="kpiProgressBar" class="bg-blue-600 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Explored Nodes</div>
+        <div class="mt-1 flex items-baseline gap-2">
+          <span id="kpiExplored" class="text-xl sm:text-2xl font-bold font-mono text-slate-900">0</span>
+          <span id="kpiTotalNodes" class="text-xs font-mono text-slate-400">/ 0 total</span>
+        </div>
+        <div class="mt-2 text-xs text-slate-500">Dynamically generated</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="text-xs font-medium uppercase tracking-wider text-emerald-600">Incumbent (LB)</div>
+        <div id="kpiLB" class="mt-1 text-xl sm:text-2xl font-bold font-mono text-emerald-700">&minus;&infin;</div>
+        <div id="kpiIncumbentSol" class="mt-2 text-xs font-mono text-slate-500 truncate">No integer solution yet</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <div class="text-xs font-medium uppercase tracking-wider text-blue-600">Best Bound (UB)</div>
+        <div id="kpiUB" class="mt-1 text-xl sm:text-2xl font-bold font-mono text-blue-700">&mdash;</div>
+        <div class="mt-2 text-xs text-slate-500">Max active/candidate LP bound</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs col-span-2 md:col-span-1">
+        <div class="text-xs font-medium uppercase tracking-wider text-amber-600">Optimal IP Result</div>
+        <div id="kpiOptimalZ" class="mt-1 text-xl sm:text-2xl font-bold font-mono text-slate-900">Pending</div>
+        <div id="kpiOptimalXY" class="mt-2 text-xs font-mono text-slate-500 truncate">Run B&amp;B to verify optimality</div>
+      </div>
+    </section>
+
+    <!-- Upper Grid: Problem Formulation + 2D Feasible Region + Node Inspector -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- 1. Problem Formulation & Root LP Relaxation (4 cols) -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between space-y-5">
+        <div class="space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-blue-50 text-blue-700 font-mono text-xs flex items-center justify-center font-bold">1</span>
+              Problem Formulation
+            </h2>
+            <span class="text-xs font-mono text-slate-400">Pure IP</span>
+          </div>
+
+          <!-- Objective & Constraints Box -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80 font-mono text-xs sm:text-sm space-y-2.5">
+            <div>
+              <span class="text-[11px] uppercase tracking-wider font-sans font-semibold text-slate-400 block mb-0.5">Objective Function</span>
+              <div class="text-slate-900 font-semibold">Maximize <span class="text-blue-700">z = 8x<sub>1</sub> + 11x<sub>2</sub></span></div>
+            </div>
+            <div class="pt-2 border-t border-slate-200/70">
+              <span class="text-[11px] uppercase tracking-wider font-sans font-semibold text-slate-400 block mb-1">Subject To</span>
+              <ul class="space-y-1 text-slate-700">
+                <li>C1: 5x<sub>1</sub> + 7x<sub>2</sub> &le; 40</li>
+                <li>C2: 4x<sub>1</sub> + 2x<sub>2</sub> &le; 24</li>
+                <li id="rootBoundsDisplay" class="text-slate-600">Bounds: x<sub>1</sub> &ge; 0, x<sub>2</sub> &ge; 0</li>
+                <li class="text-indigo-700 font-medium">Integrality: x<sub>1</sub>, x<sub>2</sub> &isin; &#8484;</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Initial LP Relaxation Card -->
+          <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-blue-800">Initial LP Relaxation (Root)</span>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-medium">Continuous</span>
+            </div>
+            <div id="rootLpSummary" class="grid grid-cols-3 gap-2 pt-1 font-mono">
+              <div class="bg-white rounded-lg p-2.5 border border-blue-100 text-center">
+                <div class="text-[10px] text-slate-400 uppercase">x<sub>1</sub>*</div>
+                <div id="rootX1" class="text-sm font-bold text-slate-900 mt-0.5">&mdash;</div>
+              </div>
+              <div class="bg-white rounded-lg p-2.5 border border-blue-100 text-center">
+                <div class="text-[10px] text-slate-400 uppercase">x<sub>2</sub>*</div>
+                <div id="rootX2" class="text-sm font-bold text-slate-900 mt-0.5">&mdash;</div>
+              </div>
+              <div class="bg-white rounded-lg p-2.5 border border-blue-100 text-center">
+                <div class="text-[10px] text-slate-400 uppercase">z<sub>LP</sub></div>
+                <div id="rootZ" class="text-sm font-bold text-blue-700 mt-0.5">&mdash;</div>
+              </div>
+            </div>
+            <p id="rootLpNote" class="text-xs text-slate-600 leading-relaxed pt-1"></p>
+          </div>
+        </div>
+
+        <!-- Optional Root Variable Bounds Editor -->
+        <details class="group rounded-xl border border-slate-200 bg-slate-50/70">
+          <summary class="list-none cursor-pointer px-3.5 py-2.5 text-xs font-semibold text-slate-700 flex items-center justify-between select-none">
+            <span>Optional: Edit Root Variable Bounds</span>
+            <span class="text-slate-400 group-open:rotate-180 transition-transform">&#9662;</span>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 space-y-3">
+            <div class="grid grid-cols-2 gap-2.5 text-xs font-mono">
+              <label class="block">
+                <span class="text-slate-500 font-sans block mb-1">x<sub>1</sub> min</span>
+                <input id="inputX1Min" type="number" value="0" min="0" step="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </label>
+              <label class="block">
+                <span class="text-slate-500 font-sans block mb-1">x<sub>1</sub> max (optional)</span>
+                <input id="inputX1Max" type="number" placeholder="&infin;" min="0" step="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </label>
+              <label class="block">
+                <span class="text-slate-500 font-sans block mb-1">x<sub>2</sub> min</span>
+                <input id="inputX2Min" type="number" value="0" min="0" step="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </label>
+              <label class="block">
+                <span class="text-slate-500 font-sans block mb-1">x<sub>2</sub> max (optional)</span>
+                <input id="inputX2Max" type="number" placeholder="&infin;" min="0" step="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnApplyBounds" type="button"
+                class="flex-1 px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 transition cursor-pointer">
+                Apply &amp; Re-Solve
+              </button>
+              <button id="btnDefaultBounds" type="button"
+                class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-100 transition cursor-pointer">
+                Defaults
+              </button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 2. 2D Feasible Region & Branching Cuts SVG (4 cols) -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-700 font-mono text-xs flex items-center justify-center font-bold">2</span>
+            2D Feasible Region &amp; Cuts
+          </h2>
+          <span id="plotNodeBadge" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">Node #0</span>
+        </div>
+
+        <div class="relative flex-1 min-h-[270px] flex items-center justify-center bg-slate-50/70 rounded-xl border border-slate-200/80 overflow-hidden">
+          <svg id="feasibleSvg" viewBox="0 0 420 320" class="w-full h-full max-h-[320px] select-none" role="img" aria-label="2D Feasible Region Plot">
+            <!-- Populated dynamically via JS -->
+          </svg>
+        </div>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <div class="flex items-center gap-3 flex-wrap">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-xs bg-blue-500/25 border border-blue-600 inline-block"></span>
+              Active LP Polytope
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block"></span>
+              Integer Points
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-0.5 bg-rose-500 inline-block"></span>
+              Branch Cuts
+            </span>
+          </div>
+          <span id="plotCoordsCaption" class="font-mono text-slate-500">x1, x2 &ge; 0</span>
+        </div>
+      </div>
+
+      <!-- 3. Selected Node Inspector (4 cols) -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
+        <div id="nodeInspectorContent" class="space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-700 font-mono text-xs flex items-center justify-center font-bold">3</span>
+              Node Inspector
+            </h2>
+            <span id="inspectedStatusBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              No Selection
+            </span>
+          </div>
+
+          <div id="inspectorBody" class="space-y-3 text-sm text-slate-600">
+            <p class="text-slate-500 text-xs">Step through the algorithm or click any node in the search tree below to inspect its full LP solution, variable bounds, branching decision, and pruning logic.</p>
+          </div>
+        </div>
+
+        <!-- Final Optimal IP Result Box (Highlights when complete or incumbent exists) -->
+        <div id="finalResultBanner" class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Optimal Integer Solution Summary</span>
+            <span id="optStatusTag" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">IN PROGRESS</span>
+          </div>
+          <div id="optSummaryText" class="mt-1.5 text-xs text-slate-600 font-mono">
+            Advance steps or click "Run All" to find the provably optimal integer solution.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lower Grid: Interactive Search Tree (8 cols) + Algorithm Step Log (4 cols) -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+      <!-- 4. Dynamic Search Tree Visualization (8 cols) -->
+      <div class="xl:col-span-8 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 font-mono text-xs flex items-center justify-center font-bold">4</span>
+              Branch-and-Bound Search Tree
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Dynamically generated hierarchy &bull; Click any revealed node to inspect</p>
+          </div>
+
+          <!-- Tree Legend -->
+          <div class="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200">
+              <span class="w-2 h-2 rounded-full bg-blue-600"></span>Branched
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span class="w-2 h-2 rounded-full bg-emerald-600"></span>Integer Incumbent
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>Pruned (Bound / Int)
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-50 text-rose-800 border border-rose-200">
+              <span class="w-2 h-2 rounded-full bg-rose-600"></span>Pruned (Infeasible)
+            </span>
+          </div>
+        </div>
+
+        <!-- Scrollable Tree Canvas Container -->
+        <div id="treeViewport" class="relative w-full overflow-auto rounded-xl border border-slate-200/90 bg-slate-50/60 min-h-[420px] max-h-[620px] p-4">
+          <div id="treeCanvasWrapper" class="relative inline-block min-w-full">
+            <svg id="treeEdgesSvg" class="absolute top-0 left-0 pointer-events-none z-0"></svg>
+            <div id="treeNodesLayer" class="relative z-10"></div>
+          </div>
+          <div id="treeEmptyState" class="hidden py-20 text-center text-sm text-slate-500">
+            Click <strong class="text-slate-800">Step &rarr;</strong> or <strong class="text-slate-800">&#9654; Run All</strong> to start expanding the Branch-and-Bound tree.
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Execution & Step Log (4 cols) -->
+      <div class="xl:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs flex items-center justify-center font-bold">5</span>
+            Algorithm Step Log
+          </h2>
+          <span id="logCountBadge" class="text-xs font-mono text-slate-400">0 steps</span>
+        </div>
+
+        <div id="stepLogContainer" class="flex-1 overflow-y-auto space-y-2 max-h-[540px] pr-1">
+          <div class="text-xs text-slate-400 italic py-8 text-center">
+            Step-by-step decisions, LP relaxations, branching cuts, and pruning events will appear here.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- GitHub Pages Deployment Guide Modal -->
+  <div id="guideModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5">
+      <div class="flex items-start justify-between border-b border-slate-100 pb-4">
+        <div>
+          <h3 id="guideTitle" class="text-lg font-bold text-slate-900">Deploy to GitHub Pages</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Publish this self-contained single-file app free with GitHub Pages</p>
+        </div>
+        <button id="btnCloseGuide" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <ol class="space-y-4 text-sm text-slate-700 list-decimal list-inside">
+        <li>
+          <span class="font-semibold text-slate-900">Save the code as <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-xs">index.html</code></span>
+          <p class="text-xs text-slate-600 mt-1 pl-5">Because everything (HTML, Tailwind styling, 2D SVG polytope plot, custom LP solver, and Branch-and-Bound engine) lives in one file, you only need <code class="font-mono">index.html</code>.</p>
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Create a new GitHub repository and upload <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-xs">index.html</code></span>
+          <div class="mt-2 ml-5 rounded-xl bg-slate-900 text-slate-100 p-3.5 font-mono text-xs overflow-x-auto space-y-1">
+            <div>git init</div>
+            <div>git add index.html</div>
+            <div>git commit -m "Add IP Branch-and-Bound visualizer"</div>
+            <div>git branch -M main</div>
+            <div>git remote add origin https://github.com/&lt;your-username&gt;/&lt;your-repo&gt;.git</div>
+            <div>git push -u origin main</div>
+          </div>
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Enable GitHub Pages</span>
+          <p class="text-xs text-slate-600 mt-1 pl-5">
+            In your repository on GitHub, go to <strong>Settings &rarr; Pages</strong>. Under <strong>Build and deployment &rarr; Source</strong>, select <strong>Deploy from a branch</strong>, choose the <code class="font-mono">main</code> branch and <code class="font-mono">/ (root)</code> folder, and click <strong>Save</strong>.
+          </p>
+        </li>
+        <li>
+          <span class="font-semibold text-slate-900">Visit your live URL</span>
+          <p class="text-xs text-slate-600 mt-1 pl-5">
+            After a minute or two, your app will be live at <code class="font-mono text-blue-700">https://&lt;your-username&gt;.github.io/&lt;your-repo&gt;/</code>.
+          </p>
+        </li>
+      </ol>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+        <span id="copyStatusMsg" class="text-xs font-medium text-emerald-600"></span>
+        <div class="flex items-center gap-2">
+          <button id="btnCopySource" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition cursor-pointer">
+            Copy Full index.html Source
+          </button>
+          <button id="btnDoneGuide" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    /**
+     * ============================================================================
+     * 1. PROBLEM DEFINITION & EXACT 2D LP RELAXATION SOLVER
+     * ============================================================================
+     * Problem:
+     *   Maximize z = 8x1 + 11x2
+     *   Subject to:
+     *     5x1 + 7x2 <= 40
+     *     4x1 + 2x2 <= 24
+     *     x1_min <= x1 <= x1_max
+     *     x2_min <= x2 <= x2_max
+     *
+     * Because this LP is 2-dimensional with linear inequalities, any bounded
+     * non-empty feasible region is a convex polygon whose optimal solution (when
+     * bounded and feasible) occurs at a corner point (intersection of two boundary
+     * lines). Enumerating all pairwise intersections of active linear constraints
+     * and checking feasibility within a tight floating-point tolerance is exact,
+     * deterministic, and completely free of external dependencies.
+     */
+    const EPS = 1e-9;
+    const INT_TOL = 1e-6;
+
+    const OBJECTIVE = { c1: 8, c2: 11 };
+
+    // Base problem linear constraints of form: a1 * x1 + a2 * x2 <= rhs
+    const BASE_CONSTRAINTS = [
+      { id: 'C1', label: '5x1 + 7x2 <= 40', a1: 5, a2: 7, rhs: 40 },
+      { id: 'C2', label: '4x1 + 2x2 <= 24', a1: 4, a2: 2, rhs: 24 }
+    ];
+
+    // Default root variable bounds
+    const DEFAULT_ROOT_BOUNDS = {
+      x1_min: 0,
+      x1_max: Infinity,
+      x2_min: 0,
+      x2_max: Infinity
+    };
+
+    let rootBounds = { ...DEFAULT_ROOT_BOUNDS };
+
+    /**
+     * Converts a node's bounds { x1_min, x1_max, x2_min, x2_max } into an array
+     * of linear inequalities of the form: a1 * x1 + a2 * x2 <= rhs.
+     * Note: x >= L  <=>  -x <= -L.
+     */
+    function boundsToInequalities(bounds) {
+      const lines = [];
+      if (Number.isFinite(bounds.x1_min)) {
+        lines.push({ id: 'LB1', label: `x1 >= ${bounds.x1_min}`, a1: -1, a2: 0, rhs: -bounds.x1_min });
+      }
+      if (Number.isFinite(bounds.x1_max)) {
+        lines.push({ id: 'UB1', label: `x1 <= ${bounds.x1_max}`, a1: 1, a2: 0, rhs: bounds.x1_max });
+      }
+      if (Number.isFinite(bounds.x2_min)) {
+        lines.push({ id: 'LB2', label: `x2 >= ${bounds.x2_min}`, a1: 0, a2: -1, rhs: -bounds.x2_min });
+      }
+      if (Number.isFinite(bounds.x2_max)) {
+        lines.push({ id: 'UB2', label: `x2 <= ${bounds.x2_max}`, a1: 0, a2: 1, rhs: bounds.x2_max });
+      }
+      return lines;
+    }
+
+    /**
+     * Intersects two 2D lines:
+     *   L1: a1*x + b1*y = c1
+     *   L2: a2*x + b2*y = c2
+     * Returns { x, y } or null if parallel/singular.
+     */
+    function intersectLines(L1, L2) {
+      const det = L1.a1 * L2.a2 - L2.a1 * L1.a2;
+      if (Math.abs(det) < 1e-12) return null;
+      const x = (L1.rhs * L2.a2 - L2.rhs * L1.a2) / det;
+      const y = (L1.a1 * L2.rhs - L2.a1 * L1.rhs) / det;
+      // Clean tiny floating-point noise near integers/zeros
+      const cleanX = Math.abs(x) < 1e-12 ? 0 : x;
+      const cleanY = Math.abs(y) < 1e-12 ? 0 : y;
+      return { x: cleanX, y: cleanY };
+    }
+
+    /**
+     * Checks whether point (x, y) satisfies all given inequalities (a1*x + a2*y <= rhs + EPS).
+     */
+    function isFeasiblePoint(pt, inequalities) {
+      for (const ineq of inequalities) {
+        if (ineq.a1 * pt.x + ineq.a2 * pt.y > ineq.rhs + EPS) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /**
+     * Computes the ordered convex polygon vertices of the feasible region for a given set
+     * of inequalities (useful for rendering the exact 2D feasible polytope).
+     */
+    function computeFeasiblePolygon(inequalities) {
+      const candidates = [];
+      for (let i = 0; i < inequalities.length; i++) {
+        for (let j = i + 1; j < inequalities.length; j++) {
+          const pt = intersectLines(inequalities[i], inequalities[j]);
+          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+            if (isFeasiblePoint(pt, inequalities)) {
+              const duplicate = candidates.some(
+                (c) => Math.abs(c.x - pt.x) < 1e-7 && Math.abs(c.y - pt.y) < 1e-7
+              );
+              if (!duplicate) {
+                candidates.push(pt);
+              }
+            }
+          }
+        }
+      }
+      if (candidates.length < 3) return candidates;
+
+      // Sort vertices counter-clockwise around centroid
+      const cx = candidates.reduce((s, p) => s + p.x, 0) / candidates.length;
+      const cy = candidates.reduce((s, p) => s + p.y, 0) / candidates.length;
+      candidates.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+      return candidates;
+    }
+
+    /**
+     * Solves the 2D LP relaxation for given bounds:
+     *   max z = c1*x1 + c2*x2
+     *   s.t. BASE_CONSTRAINTS and bounds
+     * Returns:
+     *   { status: 'optimal', x1, x2, z, vertices, activeConstraints }
+     * or
+     *   { status: 'infeasible', x1: null, x2: null, z: null, vertices: [], activeConstraints: [] }
+     */
+    function solveLPRelaxation(bounds) {
+      const allInequalities = [...BASE_CONSTRAINTS, ...boundsToInequalities(bounds)];
+      const vertices = computeFeasiblePolygon(allInequalities);
+
+      if (vertices.length === 0) {
+        return {
+          status: 'infeasible',
+          x1: null,
+          x2: null,
+          z: null,
+          vertices: [],
+          activeConstraints: []
+        };
+      }
+
+      let bestPt = null;
+      let bestZ = -Infinity;
+
+      for (const pt of vertices) {
+        const z = OBJECTIVE.c1 * pt.x + OBJECTIVE.c2 * pt.y;
+        if (z > bestZ + 1e-9) {
+          bestZ = z;
+          bestPt = pt;
+        }
+      }
+
+      if (!bestPt) {
+        return {
+          status: 'infeasible',
+          x1: null,
+          x2: null,
+          z: null,
+          vertices,
+          activeConstraints: []
+        };
+      }
+
+      // Identify binding/active constraints at (bestPt.x, bestPt.y)
+      const activeConstraints = allInequalities
+        .filter((ineq) => Math.abs(ineq.a1 * bestPt.x + ineq.a2 * bestPt.y - ineq.rhs) < 1e-6)
+        .map((ineq) => ineq.label);
+
+      return {
+        status: 'optimal',
+        x1: bestPt.x,
+        x2: bestPt.y,
+        z: OBJECTIVE.c1 * bestPt.x + OBJECTIVE.c2 * bestPt.y,
+        vertices,
+        activeConstraints
+      };
+    }
+
+    /**
+     * Helper to check if a number is an integer within INT_TOL.
+     */
+    function isNearInteger(val) {
+      if (val === null || val === undefined || !Number.isFinite(val)) return false;
+      return Math.abs(val - Math.round(val)) < INT_TOL;
+    }
+
+    /**
+     * Formats numbers cleanly (e.g., 5 -> "5", 3.42857 -> "3.43").
+     */
+    function fmtNum(val, decimals = 2) {
+      if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+      if (Math.abs(val - Math.round(val)) < 1e-5) {
+        return String(Math.round(val));
+      }
+      return val.toFixed(decimals);
+    }
+
+    function formatBoundsText(b) {
+      const x1Lo = Number.isFinite(b.x1_min) ? b.x1_min : '-∞';
+      const x1Hi = Number.isFinite(b.x1_max) ? b.x1_max : '∞';
+      const x2Lo = Number.isFinite(b.x2_min) ? b.x2_min : '-∞';
+      const x2Hi = Number.isFinite(b.x2_max) ? b.x2_max : '∞';
+      return `x1 ∈ [${x1Lo}, ${x1Hi}], x2 ∈ [${x2Lo}, ${x2Hi}]`;
+    }
+
+    /**
+     * ============================================================================
+     * 2. DYNAMIC BRANCH-AND-BOUND PLANNER & STEP RECORD GENERATOR
+     * ============================================================================
+     * Builds the full deterministic Branch-and-Bound tree and a sequence of
+     * discrete execution steps so the user can step forward, step backward,
+     * jump via Run All, reset, and inspect any node at any point in time.
+     *
+     * Strategy: Best-Bound / Depth-friendly LIFO or Highest-LP-Bound selection.
+     * Selecting the active candidate node with the highest LP upper bound (best-bound
+     * first) is standard in B&B because it tightens upper bounds rapidly and
+     * proves optimality as soon as bestLB >= bestUB.
+     */
+    function buildBranchAndBoundPlan(initialBounds) {
+      const nodes = [];
+      const steps = [];
+
+      let nextId = 0;
+      let bestIncumbentZ = -Infinity;
+      let bestIncumbentNodeId = null;
+
+      function createNode({ parentId, depth, branchCondition, branchVar, branchDir, branchVal, bounds }) {
+        const lp = solveLPRelaxation(bounds);
+        const isInteger =
+          lp.status === 'optimal' && isNearInteger(lp.x1) && isNearInteger(lp.x2);
+        const cleanX1 = lp.status === 'optimal' ? (isNearInteger(lp.x1) ? Math.round(lp.x1) : lp.x1) : null;
+        const cleanX2 = lp.status === 'optimal' ? (isNearInteger(lp.x2) ? Math.round(lp.x2) : lp.x2) : null;
+        const cleanZ = lp.status === 'optimal' ? OBJECTIVE.c1 * cleanX1 + OBJECTIVE.c2 * cleanX2 : null;
+
+        const node = {
+          id: nextId++,
+          parentId,
+          depth,
+          branchCondition,
+          branchVar, // 'x1' | 'x2' | null
+          branchDir, // 'le' | 'ge' | null
+          branchVal,
+          bounds: { ...bounds },
+          lpStatus: lp.status,
+          x1: cleanX1,
+          x2: cleanX2,
+          z: cleanZ,
+          vertices: lp.vertices,
+          activeConstraints: lp.activeConstraints,
+          isInteger,
+          // Will be determined when this node is evaluated/processed:
+          // 'pending' | 'branched' | 'integer_incumbent' | 'pruned_bound' | 'pruned_infeasible' | 'pruned_integer'
+          status: 'pending',
+          pruneReason: null,
+          childrenIds: [],
+          evaluatedAtStep: null
+        };
+        nodes.push(node);
+        return node;
+      }
+
+      const root = createNode({
+        parentId: null,
+        depth: 0,
+        branchCondition: 'Root',
+        branchVar: null,
+        branchDir: null,
+        branchVal: null,
+        bounds: initialBounds
+      });
+
+      // Active frontier of nodes waiting to be evaluated
+      const frontier = [root.id];
+
+      // Helper to compute current Best Bound (UB) across remaining frontier + unbranched nodes
+      function computeCurrentUB(currentFrontierIds, activeBestLB) {
+        let ub = -Infinity;
+        for (const nid of currentFrontierIds) {
+          const n = nodes[nid];
+          if (n.lpStatus === 'optimal' && n.z !== null) {
+            if (n.z > ub) ub = n.z;
+          }
+        }
+        // If no frontier nodes remain, UB equals the best integer incumbent (or -Infinity if none)
+        if (!Number.isFinite(ub)) {
+          return Number.isFinite(activeBestLB) ? activeBestLB : null;
+        }
+        return ub;
+      }
+
+      while (frontier.length > 0) {
+        // Pick candidate with highest LP objective z (Best-Bound selection)
+        frontier.sort((aId, bId) => {
+          const a = nodes[aId];
+          const b = nodes[bId];
+          const za = a.lpStatus === 'optimal' ? a.z : -Infinity;
+          const zb = b.lpStatus === 'optimal' ? b.z : -Infinity;
+          if (Math.abs(zb - za) > 1e-9) return zb - za;
+          return aId - bId;
+        });
+
+        const currentId = frontier.shift();
+        const node = nodes[currentId];
+        const stepNumber = steps.length + 1;
+        node.evaluatedAtStep = stepNumber;
+
+        const prevLB = Number.isFinite(bestIncumbentZ) ? bestIncumbentZ : null;
+        let logType = 'info';
+        let message = '';
+        let createdChildIds = [];
+
+        if (node.lpStatus === 'infeasible') {
+          node.status = 'pruned_infeasible';
+          node.pruneReason = 'LP relaxation is infeasible under current variable bounds.';
+          logType = 'prune_inf';
+          message = `Node #${node.id} (${node.branchCondition}): LP infeasible → Pruned by infeasibility.`;
+        } else if (Number.isFinite(bestIncumbentZ) && node.z <= bestIncumbentZ + 1e-9) {
+          // Pruned by bound (note: if node.z === bestIncumbentZ and we already have an incumbent,
+          // no strictly better integer solution can come from this subtree)
+          node.status = 'pruned_bound';
+          node.pruneReason = `LP bound z = ${fmtNum(node.z)} ≤ current incumbent LB = ${fmtNum(bestIncumbentZ)}.`;
+          logType = 'prune_bound';
+          message = `Node #${node.id} (${node.branchCondition}): z_LP = ${fmtNum(node.z)} ≤ LB (${fmtNum(bestIncumbentZ)}) → Pruned by bound.`;
+        } else if (node.isInteger) {
+          // Feasible integer solution with z > bestIncumbentZ
+          const isNewBest = node.z > bestIncumbentZ + 1e-9;
+          if (isNewBest) {
+            bestIncumbentZ = node.z;
+            bestIncumbentNodeId = node.id;
+            node.status = 'integer_incumbent';
+            node.pruneReason = `All variables integral (x1=${node.x1}, x2=${node.x2}) with z=${fmtNum(node.z)} > previous LB. No further branching needed (fathomed by integrality). New incumbent!`;
+            logType = 'incumbent';
+            message = `Node #${node.id} (${node.branchCondition}): Integer solution (x1=${node.x1}, x2=${node.x2}), z=${fmtNum(node.z)} → New Incumbent (LB = ${fmtNum(bestIncumbentZ)})!`;
+          } else {
+            node.status = 'pruned_integer';
+            node.pruneReason = `All variables integral (x1=${node.x1}, x2=${node.x2}), but z=${fmtNum(node.z)} does not improve incumbent LB=${fmtNum(bestIncumbentZ)}.`;
+            logType = 'prune_int';
+            message = `Node #${node.id} (${node.branchCondition}): Integer solution z=${fmtNum(node.z)} ≤ LB (${fmtNum(bestIncumbentZ)}) → Fathomed.`;
+          }
+        } else {
+          // Fractional LP solution: choose variable to branch on.
+          // Choose fractional variable with largest fractional part (closest to .5)
+          const frac1 = isNearInteger(node.x1) ? 0 : Math.abs(node.x1 - Math.round(node.x1));
+          const frac2 = isNearInteger(node.x2) ? 0 : Math.abs(node.x2 - Math.round(node.x2));
+
+          let branchVar = 'x1';
+          let branchVal = node.x1;
+          if (frac2 > frac1 + 1e-9) {
+            branchVar = 'x2';
+            branchVal = node.x2;
+          }
+
+          const k = Math.floor(branchVal + 1e-9);
+          const leftCond = `${branchVar} <= ${k}`;
+          const rightCond = `${branchVar} >= ${k + 1}`;
+
+          const leftBounds = { ...node.bounds };
+          const rightBounds = { ...node.bounds };
+
+          if (branchVar === 'x1') {
+            leftBounds.x1_max = Number.isFinite(leftBounds.x1_max) ? Math.min(leftBounds.x1_max, k) : k;
+            rightBounds.x1_min = Number.isFinite(rightBounds.x1_min) ? Math.max(rightBounds.x1_min, k + 1) : k + 1;
+          } else {
+            leftBounds.x2_max = Number.isFinite(leftBounds.x2_max) ? Math.min(leftBounds.x2_max, k) : k;
+            rightBounds.x2_min = Number.isFinite(rightBounds.x2_min) ? Math.max(rightBounds.x2_min, k + 1) : k + 1;
+          }
+
+          const leftChild = createNode({
+            parentId: node.id,
+            depth: node.depth + 1,
+            branchCondition: leftCond,
+            branchVar,
+            branchDir: 'le',
+            branchVal: k,
+            bounds: leftBounds
+          });
+
+          const rightChild = createNode({
+            parentId: node.id,
+            depth: node.depth + 1,
+            branchCondition: rightCond,
+            branchVar,
+            branchDir: 'ge',
+            branchVal: k + 1,
+            bounds: rightBounds
+          });
+
+          node.status = 'branched';
+          node.pruneReason = null;
+          node.childrenIds = [leftChild.id, rightChild.id];
+          createdChildIds = [leftChild.id, rightChild.id];
+
+          frontier.push(leftChild.id, rightChild.id);
+
+          logType = 'branch';
+          message = `Node #${node.id} (${node.branchCondition}): Fractional LP (x1=${fmtNum(node.x1)}, x2=${fmtNum(node.x2)}, z=${fmtNum(node.z)}) → Branch on ${branchVar}: [${leftCond}] & [${rightCond}].`;
+        }
+
+        const currentLB = Number.isFinite(bestIncumbentZ) ? bestIncumbentZ : null;
+        const currentUB = computeCurrentUB(frontier, bestIncumbentZ);
+        const isFinalStep = frontier.length === 0;
+
+        steps.push({
+          stepNumber,
+          focusNodeId: node.id,
+          createdChildIds,
+          logType,
+          message,
+          lb: currentLB,
+          prevLb: prevLB,
+          ub: currentUB,
+          incumbentNodeId: bestIncumbentNodeId,
+          isFinalStep,
+          frontierSnapshot: [...frontier]
+        });
+      }
+
+      // If no integer solution was found at all, add a final summary note if needed
+      const optimalNode = bestIncumbentNodeId !== null ? nodes[bestIncumbentNodeId] : null;
+
+      return {
+        nodes,
+        steps,
+        optimalNode,
+        optimalZ: optimalNode ? optimalNode.z : null
+      };
+    }
+
+    /**
+     * ============================================================================
+     * 3. APPLICATION STATE & STEP NAVIGATION
+     * ============================================================================
+     */
+    let plan = null;
+    let currentStepIndex = -1; // -1 means initial state before Step 1
+    let selectedNodeId = null;
+
+    function rebuildAll() {
+      plan = buildBranchAndBoundPlan(rootBounds);
+      currentStepIndex = -1;
+      selectedNodeId = 0; // Default inspect Root node #0
+      renderAll();
+    }
+
+    function stepForward() {
+      if (!plan || currentStepIndex >= plan.steps.length - 1) return;
+      currentStepIndex++;
+      const step = plan.steps[currentStepIndex];
+      selectedNodeId = step.focusNodeId;
+      renderAll();
+    }
+
+    function stepBackward() {
+      if (!plan || currentStepIndex < 0) return;
+      currentStepIndex--;
+      if (currentStepIndex >= 0) {
+        selectedNodeId = plan.steps[currentStepIndex].focusNodeId;
+      } else {
+        selectedNodeId = 0;
+      }
+      renderAll();
+    }
+
+    function runAll() {
+      if (!plan || plan.steps.length === 0) return;
+      currentStepIndex = plan.steps.length - 1;
+      selectedNodeId = plan.optimalNode ? plan.optimalNode.id : plan.steps[currentStepIndex].focusNodeId;
+      renderAll();
+    }
+
+    function resetSimulation() {
+      currentStepIndex = -1;
+      selectedNodeId = 0;
+      renderAll();
+    }
+
+    /**
+     * Computes which nodes are visible/revealed at the currentStepIndex:
+     * - Before step 0 (currentStepIndex === -1): only Root (#0) is shown as un-evaluated.
+     * - After step s: all nodes evaluated up to s, plus any children created up to s.
+     */
+    function getVisibleNodeSet() {
+      const visible = new Set([0]);
+      if (!plan || currentStepIndex < 0) return visible;
+
+      for (let i = 0; i <= currentStepIndex; i++) {
+        const st = plan.steps[i];
+        visible.add(st.focusNodeId);
+        for (const cid of st.createdChildIds) {
+          visible.add(cid);
+        }
+      }
+      return visible;
+    }
+
+    /**
+     * Returns the effective status of a node at currentStepIndex.
+     * If a node has been evaluated at or before currentStepIndex, its evaluated status applies.
+     * Otherwise, if it is visible (e.g., a newly created child waiting its turn), its status is 'pending'.
+     */
+    function getNodeEffectiveStatus(node) {
+      if (currentStepIndex < 0) {
+        return 'pending';
+      }
+      if (node.evaluatedAtStep !== null && node.evaluatedAtStep <= currentStepIndex + 1) {
+        return node.status;
+      }
+      return 'pending';
+    }
+
+    /**
+     * ============================================================================
+     * 4. UI RENDERING: KPI BAR, FORMULATION, INSPECTOR, TREE & 2D PLOT
+     * ============================================================================
+     */
+    function renderAll() {
+      renderFormulationAndRootLP();
+      renderKPIBar();
+      renderInspector();
+      renderSearchTree();
+      renderFeasiblePlot();
+      renderStepLog();
+      updateButtonStates();
+    }
+
+    function updateButtonStates() {
+      const totalSteps = plan ? plan.steps.length : 0;
+      document.getElementById('btnStepBack').disabled = currentStepIndex < 0;
+      document.getElementById('btnStepForward').disabled = currentStepIndex >= totalSteps - 1;
+      document.getElementById('btnRunAll').disabled = totalSteps === 0 || currentStepIndex >= totalSteps - 1;
+    }
+
+    function renderFormulationAndRootLP() {
+      const rootNode = plan.nodes[0];
+      document.getElementById('rootBoundsDisplay').innerHTML =
+        `Bounds: ${formatBoundsText(rootBounds).replace(/x1/g, 'x<sub>1</sub>').replace(/x2/g, 'x<sub>2</sub>')}`;
+
+      if (rootNode && rootNode.lpStatus === 'optimal') {
+        document.getElementById('rootX1').textContent = fmtNum(rootNode.x1, 3);
+        document.getElementById('rootX2').textContent = fmtNum(rootNode.x2, 3);
+        document.getElementById('rootZ').textContent = fmtNum(rootNode.z, 2);
+        const noteEl = document.getElementById('rootLpNote');
+        if (rootNode.isInteger) {
+          noteEl.textContent = 'Continuous LP optimum is already integral!';
+        } else {
+          const fracVars = [];
+          if (!isNearInteger(rootNode.x1)) fracVars.push(`x1 = ${fmtNum(rootNode.x1, 3)}`);
+          if (!isNearInteger(rootNode.x2)) fracVars.push(`x2 = ${fmtNum(rootNode.x2, 3)}`);
+          noteEl.textContent = `Fractional variable(s): ${fracVars.join(', ')}. Branch-and-Bound splits on fractional values to enforce integrality.`;
+        }
+      } else {
+        document.getElementById('rootX1').textContent = '—';
+        document.getElementById('rootX2').textContent = '—';
+        document.getElementById('rootZ').textContent = 'Inf.';
+        document.getElementById('rootLpNote').textContent = 'Root LP relaxation is infeasible for the given bounds.';
+      }
+    }
+
+    function renderKPIBar() {
+      const totalSteps = plan.steps.length;
+      const doneSteps = currentStepIndex + 1;
+      const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+
+      document.getElementById('kpiStep').textContent = `${doneSteps} / ${totalSteps}`;
+      document.getElementById('kpiProgressBar').style.width = `${pct}%`;
+
+      const phaseBadge = document.getElementById('kpiPhase');
+      const isComplete = currentStepIndex === totalSteps - 1 && totalSteps > 0;
+
+      if (currentStepIndex < 0) {
+        phaseBadge.textContent = 'Ready';
+        phaseBadge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
+      } else if (!isComplete) {
+        phaseBadge.textContent = 'Exploring';
+        phaseBadge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200';
+      } else {
+        phaseBadge.textContent = 'Optimal';
+        phaseBadge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+      }
+
+      document.getElementById('kpiExplored').textContent = String(doneSteps);
+      document.getElementById('kpiTotalNodes').textContent = `/ ${plan.nodes.length} total`;
+
+      const activeStep = currentStepIndex >= 0 ? plan.steps[currentStepIndex] : null;
+      const lb = activeStep ? activeStep.lb : null;
+      const ub = currentStepIndex < 0
+        ? (plan.nodes[0].lpStatus === 'optimal' ? plan.nodes[0].z : null)
+        : activeStep.ub;
+
+      const lbEl = document.getElementById('kpiLB');
+      const incSolEl = document.getElementById('kpiIncumbentSol');
+      if (lb !== null && Number.isFinite(lb)) {
+        lbEl.textContent = fmtNum(lb, 2);
+        const incNode = plan.nodes[activeStep.incumbentNodeId];
+        incSolEl.textContent = incNode ? `Node #${incNode.id}: (x1=${incNode.x1}, x2=${incNode.x2})` : 'Integer incumbent found';
+      } else {
+        lbEl.innerHTML = '&minus;&infin;';
+        incSolEl.textContent = 'No integer solution yet';
+      }
+
+      const ubEl = document.getElementById('kpiUB');
+      if (ub !== null && Number.isFinite(ub)) {
+        ubEl.textContent = fmtNum(ub, 2);
+      } else {
+        ubEl.textContent = '—';
+      }
+
+      const optZEl = document.getElementById('kpiOptimalZ');
+      const optXYEl = document.getElementById('kpiOptimalXY');
+      if (isComplete && plan.optimalNode) {
+        optZEl.textContent = `z* = ${fmtNum(plan.optimalZ, 2)}`;
+        optZEl.className = 'mt-1 text-xl sm:text-2xl font-bold font-mono text-emerald-700';
+        optXYEl.textContent = `(x1*, x2*) = (${plan.optimalNode.x1}, ${plan.optimalNode.x2}) • Node #${plan.optimalNode.id}`;
+      } else if (isComplete && !plan.optimalNode) {
+        optZEl.textContent = 'Infeasible';
+        optZEl.className = 'mt-1 text-xl sm:text-2xl font-bold font-mono text-rose-600';
+        optXYEl.textContent = 'No feasible integer solution exists';
+      } else {
+        optZEl.textContent = 'Pending';
+        optZEl.className = 'mt-1 text-xl sm:text-2xl font-bold font-mono text-slate-900';
+        optXYEl.textContent = isComplete ? 'Complete' : 'Run B&B to verify optimality';
+      }
+    }
+
+    function getStatusBadgeInfo(effStatus) {
+      switch (effStatus) {
+        case 'branched':
+          return { label: 'Branched', cls: 'bg-blue-100 text-blue-800 border border-blue-200' };
+        case 'integer_incumbent':
+          return { label: 'Integer Incumbent', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200' };
+        case 'pruned_bound':
+          return { label: 'Pruned (Bound)', cls: 'bg-amber-100 text-amber-800 border border-amber-200' };
+        case 'pruned_integer':
+          return { label: 'Pruned (Integer)', cls: 'bg-amber-100 text-amber-800 border border-amber-200' };
+        case 'pruned_infeasible':
+          return { label: 'Pruned (Infeasible)', cls: 'bg-rose-100 text-rose-800 border border-rose-200' };
+        default:
+          return { label: 'Unevaluated', cls: 'bg-slate-100 text-slate-700 border border-slate-200' };
+      }
+    }
+
+    function renderInspector() {
+      const node = plan.nodes[selectedNodeId] || plan.nodes[0];
+      const effStatus = getNodeEffectiveStatus(node);
+      const badgeInfo = getStatusBadgeInfo(effStatus);
+
+      const badgeEl = document.getElementById('inspectedStatusBadge');
+      badgeEl.textContent = `Node #${node.id} • ${badgeInfo.label}`;
+      badgeEl.className = `text-xs font-semibold px-2.5 py-0.5 rounded-full ${badgeInfo.cls}`;
+
+      const bodyEl = document.getElementById('inspectorBody');
+      const lpText = node.lpStatus === 'optimal'
+        ? `x<sub>1</sub> = <strong class="text-slate-900">${fmtNum(node.x1, 3)}</strong>, x<sub>2</sub> = <strong class="text-slate-900">${fmtNum(node.x2, 3)}</strong>, z = <strong class="text-blue-700">${fmtNum(node.z, 2)}</strong>`
+        : `<span class="text-rose-600 font-semibold">LP Infeasible</span>`;
+
+      const reasonHtml = node.pruneReason && effStatus !== 'pending'
+        ? `<div class="rounded-lg bg-amber-50/80 border border-amber-200/80 p-2.5 text-xs text-slate-700 leading-relaxed">
+             <span class="font-semibold text-amber-900">Decision / Prune Reason:</span> ${node.pruneReason}
+           </div>`
+        : (effStatus === 'branched'
+          ? `<div class="rounded-lg bg-blue-50/70 border border-blue-200/70 p-2.5 text-xs text-slate-700">
+               <span class="font-semibold text-blue-900">Branching Decision:</span> Split into child nodes ${node.childrenIds.map((id) => `#${id} (${plan.nodes[id].branchCondition})`).join(' and ')}.
+             </div>`
+          : '');
+
+      const activeC = node.activeConstraints && node.activeConstraints.length > 0
+        ? node.activeConstraints.join(', ')
+        : 'None';
+
+      bodyEl.innerHTML = `
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/70">
+            <div class="text-slate-400">Parent / Depth</div>
+            <div class="font-mono font-semibold text-slate-800 mt-0.5">
+              ${node.parentId !== null ? `Node #${node.parentId}` : 'Root'} • Depth ${node.depth}
+            </div>
+          </div>
+          <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/70">
+            <div class="text-slate-400">Branch Condition</div>
+            <div class="font-mono font-semibold text-slate-800 mt-0.5">${node.branchCondition}</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/70 text-xs space-y-1">
+          <div class="text-slate-400">Active Variable Bounds</div>
+          <div class="font-mono text-slate-800">${formatBoundsText(node.bounds)}</div>
+        </div>
+
+        <div class="bg-slate-50 rounded-lg p-2.5 border border-slate-200/70 text-xs space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">LP Relaxation Solution</span>
+            <span class="font-mono text-[11px] ${node.isInteger ? 'text-emerald-700 font-semibold' : 'text-slate-500'}">
+              ${node.lpStatus === 'optimal' ? (node.isInteger ? 'All Integral' : 'Fractional') : 'Infeasible'}
+            </span>
+          </div>
+          <div class="font-mono text-slate-800">${lpText}</div>
+          <div class="text-[11px] font-mono text-slate-500 pt-0.5">Binding constraints: ${activeC}</div>
+        </div>
+
+        ${reasonHtml}
+      `;
+
+      // Update Final Optimal Summary Banner
+      const totalSteps = plan.steps.length;
+      const isComplete = currentStepIndex === totalSteps - 1 && totalSteps > 0;
+      const bannerEl = document.getElementById('finalResultBanner');
+      const tagEl = document.getElementById('optStatusTag');
+      const txtEl = document.getElementById('optSummaryText');
+
+      if (isComplete && plan.optimalNode) {
+        bannerEl.className = 'mt-4 rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5';
+        tagEl.textContent = 'OPTIMAL VERIFIED';
+        tagEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-600 text-white';
+        txtEl.innerHTML = `
+          Optimal Solution: <strong>x<sub>1</sub>* = ${plan.optimalNode.x1}, x<sub>2</sub>* = ${plan.optimalNode.x2}</strong> &rarr;
+          <strong>z* = ${fmtNum(plan.optimalZ, 2)}</strong> (${plan.steps.length} nodes explored).
+        `;
+      } else if (isComplete && !plan.optimalNode) {
+        bannerEl.className = 'mt-4 rounded-xl border border-rose-300 bg-rose-50/80 p-3.5';
+        tagEl.textContent = 'NO INTEGER SOLUTION';
+        tagEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-rose-600 text-white';
+        txtEl.textContent = `All ${plan.steps.length} nodes fathomed; no feasible integer solution exists.`;
+      } else {
+        bannerEl.className = 'mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5';
+        tagEl.textContent = 'IN PROGRESS';
+        tagEl.className = 'text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700';
+        txtEl.textContent = 'Advance steps or click "Run All" to find the provably optimal integer solution.';
+      }
+    }
+
+    /**
+     * Dynamically renders the search tree in #treeNodesLayer with connecting SVG edges
+     * and branch labels in #treeEdgesSvg.
+     */
+    function renderSearchTree() {
+      const visibleSet = getVisibleNodeSet();
+      const emptyEl = document.getElementById('treeEmptyState');
+      const wrapperEl = document.getElementById('treeCanvasWrapper');
+      const nodesLayer = document.getElementById('treeNodesLayer');
+      const edgesSvg = document.getElementById('treeEdgesSvg');
+
+      if (!plan || plan.nodes.length === 0) {
+        emptyEl.classList.remove('hidden');
+        wrapperEl.classList.add('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      wrapperEl.classList.remove('hidden');
+
+      const visibleNodes = plan.nodes.filter((n) => visibleSet.has(n.id));
+
+      // Group visible nodes by depth
+      const byDepth = new Map();
+      let maxDepth = 0;
+      for (const n of visibleNodes) {
+        maxDepth = Math.max(maxDepth, n.depth);
+        if (!byDepth.has(n.depth)) byDepth.set(n.depth, []);
+        byDepth.get(n.depth).push(n);
+      }
+
+      // Layout constants
+      const cardW = 164;
+      const cardH = 92;
+      const hGap = 24;
+      const vGap = 68;
+      const padX = 28;
+      const padY = 24;
+
+      let maxRowCount = 1;
+      for (const arr of byDepth.values()) {
+        if (arr.length > maxRowCount) maxRowCount = arr.length;
+      }
+
+      const contentWidth = Math.max(620, maxRowCount * (cardW + hGap) + padX * 2);
+      const contentHeight = (maxDepth + 1) * (cardH + vGap) + padY * 2;
+
+      wrapperEl.style.width = `${contentWidth}px`;
+      wrapperEl.style.height = `${contentHeight}px`;
+
+      edgesSvg.setAttribute('width', contentWidth);
+      edgesSvg.setAttribute('height', contentHeight);
+      edgesSvg.style.width = `${contentWidth}px`;
+      edgesSvg.style.height = `${contentHeight}px`;
+
+      // Compute (x, y) center coordinates for each visible node
+      const positions = new Map();
+      for (let d = 0; d <= maxDepth; d++) {
+        const row = byDepth.get(d) || [];
+        const rowTotalW = row.length * cardW + (row.length - 1) * hGap;
+        const startX = Math.max(padX, (contentWidth - rowTotalW) / 2);
+        const y = padY + d * (cardH + vGap);
+
+        row.forEach((node, idx) => {
+          const x = startX + idx * (cardW + hGap);
+          positions.set(node.id, {
+            x,
+            y,
+            cx: x + cardW / 2,
+            cy: y + cardH / 2,
+            topX: x + cardW / 2,
+            topY: y,
+            botX: x + cardW / 2,
+            botY: y + cardH
+          });
+        });
+      }
+
+      // Build SVG edges & branch condition pills
+      const activeStep = currentStepIndex >= 0 ? plan.steps[currentStepIndex] : null;
+      const activeFocusId = activeStep ? activeStep.focusNodeId : null;
+
+      let svgContent = '';
+      for (const node of visibleNodes) {
+        if (node.parentId !== null && positions.has(node.parentId) && positions.has(node.id)) {
+          const pPos = positions.get(node.parentId);
+          const cPos = positions.get(node.id);
+          const midY = (pPos.botY + cPos.topY) / 2;
+          const isHighlightedEdge = cPos && node.id === selectedNodeId;
+
+          const strokeColor = isHighlightedEdge ? '#2563eb' : '#94a3b8';
+          const strokeWidth = isHighlightedEdge ? 2.4 : 1.6;
+
+          svgContent += `
+            <path d="M ${pPos.botX} ${pPos.botY} L ${pPos.botX} ${midY} L ${cPos.topX} ${midY} L ${cPos.topX} ${cPos.topY}"
+                  fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linejoin="round" />
+          `;
+
+          // Branch label centered above child node
+          const labelX = cPos.topX;
+          const labelY = midY + 12;
+          svgContent += `
+            <g transform="translate(${labelX}, ${labelY})">
+              <rect x="-42" y="-9" width="84" height="17" rx="5" fill="#ffffff" stroke="${strokeColor}" stroke-width="1" />
+              <text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" fill="#1e293b">
+                ${escapeXml(node.branchCondition)}
+              </text>
+            </g>
+          `;
+        }
+      }
+      edgesSvg.innerHTML = svgContent;
+
+      // Build HTML Node Cards
+      nodesLayer.innerHTML = '';
+      for (const node of visibleNodes) {
+        const pos = positions.get(node.id);
+        const effStatus = getNodeEffectiveStatus(node);
+        const isSelected = node.id === selectedNodeId;
+        const isCurrentStepFocus = node.id === activeFocusId;
+        const isIncumbent = activeStep && activeStep.incumbentNodeId === node.id;
+
+        let cardStyle = 'bg-white border-slate-300 text-slate-800';
+        let headerBg = 'bg-slate-100 text-slate-700';
+
+        if (effStatus === 'integer_incumbent' || isIncumbent) {
+          cardStyle = 'bg-emerald-50/90 border-emerald-500 text-slate-900';
+          headerBg = 'bg-emerald-600 text-white';
+        } else if (effStatus === 'pruned_infeasible') {
+          cardStyle = 'bg-rose-50/90 border-rose-400 text-slate-900';
+          headerBg = 'bg-rose-600 text-white';
+        } else if (effStatus === 'pruned_bound' || effStatus === 'pruned_integer') {
+          cardStyle = 'bg-amber-50/90 border-amber-400 text-slate-900';
+          headerBg = 'bg-amber-500 text-white';
+        } else if (effStatus === 'branched') {
+          cardStyle = 'bg-white border-blue-400 text-slate-900';
+          headerBg = 'bg-blue-600 text-white';
+        }
+
+        const ringClass = isSelected
+          ? 'ring-2 ring-blue-600 ring-offset-2 shadow-md'
+          : 'shadow-2xs hover:shadow-sm';
+        const pulseClass = isCurrentStepFocus ? 'active-step-pulse' : '';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.left = `${pos.x}px`;
+        btn.style.top = `${pos.y}px`;
+        btn.style.width = `${cardW}px`;
+        btn.style.height = `${cardH}px`;
+        btn.className = `tree-node-card absolute rounded-xl border text-left overflow-hidden flex flex-col justify-between cursor-pointer ${cardStyle} ${ringClass} ${pulseClass}`;
+
+        const lpLine = node.lpStatus === 'optimal'
+          ? `<div class="font-mono text-[11px] leading-tight">
+               <span class="text-slate-500">LP:</span> <strong>(${fmtNum(node.x1, 2)}, ${fmtNum(node.x2, 2)})</strong>
+             </div>
+             <div class="font-mono text-[11px] leading-tight">
+               <span class="text-slate-500">z =</span> <strong class="text-blue-700">${fmtNum(node.z, 2)}</strong>
+               ${node.isInteger ? '<span class="ml-1 px-1 rounded bg-emerald-200/80 text-emerald-900 text-[9px] font-bold">INT</span>' : ''}
+             </div>`
+          : `<div class="font-mono text-[11px] font-semibold text-rose-700">Infeasible LP</div>
+             <div class="text-[10px] text-rose-600">No solution</div>`;
+
+        const statusShort = {
+          pending: 'Queued',
+          branched: 'Branched',
+          integer_incumbent: 'Incumbent',
+          pruned_bound: 'Pruned: Bound',
+          pruned_integer: 'Pruned: Int',
+          pruned_infeasible: 'Pruned: Inf'
+        }[effStatus] || effStatus;
+
+        btn.innerHTML = `
+          <div class="px-2.5 py-1 text-[10px] font-mono font-semibold flex items-center justify-between ${headerBg}">
+            <span>#${node.id} • ${escapeXml(node.branchCondition)}</span>
+          </div>
+          <div class="px-2.5 py-1.5 flex-1 flex flex-col justify-center gap-0.5">
+            ${lpLine}
+          </div>
+          <div class="px-2.5 py-1 bg-black/[0.03] border-t border-black/5 text-[10px] font-medium truncate">
+            ${statusShort}
+          </div>
+        `;
+
+        btn.addEventListener('click', () => {
+          selectedNodeId = node.id;
+          renderInspector();
+          renderSearchTree();
+          renderFeasiblePlot();
+        });
+
+        nodesLayer.appendChild(btn);
+      }
+    }
+
+    /**
+     * Renders the 2D Feasible Region SVG synced with the currently selected node.
+     */
+    function renderFeasiblePlot() {
+      const svg = document.getElementById('feasibleSvg');
+      const node = plan.nodes[selectedNodeId] || plan.nodes[0];
+      document.getElementById('plotNodeBadge').textContent = `Node #${node.id}`;
+
+      const width = 420;
+      const height = 320;
+      const padL = 42;
+      const padR = 20;
+      const padT = 18;
+      const padB = 36;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+
+      // Determine axis scale comfortably covering constraints & bounds
+      const maxX = Math.max(8, Number.isFinite(node.bounds.x1_max) ? node.bounds.x1_max + 1 : 8);
+      const maxY = Math.max(7, Number.isFinite(node.bounds.x2_max) ? node.bounds.x2_max + 1 : 7);
+
+      const toSvgX = (x) => padL + (x / maxX) * plotW;
+      const toSvgY = (y) => padT + plotH - (y / maxY) * plotH;
+
+      let out = '';
+
+      // Grid lines
+      for (let gx = 0; gx <= Math.ceil(maxX); gx++) {
+        const sx = toSvgX(gx);
+        out += `<line x1="${sx}" y1="${padT}" x2="${sx}" y2="${padT + plotH}" stroke="#e2e8f0" stroke-width="1" />`;
+        if (gx % 2 === 0 || maxX <= 8) {
+          out += `<text x="${sx}" y="${padT + plotH + 15}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#64748b">${gx}</text>`;
+        }
+      }
+      for (let gy = 0; gy <= Math.ceil(maxY); gy++) {
+        const sy = toSvgY(gy);
+        out += `<line x1="${padL}" y1="${sy}" x2="${padL + plotW}" y2="${sy}" stroke="#e2e8f0" stroke-width="1" />`;
+        if (gy % 2 === 0 || maxY <= 8) {
+          out += `<text x="${padL - 8}" y="${sy + 3}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#64748b">${gy}</text>`;
+        }
+      }
+
+      // Main axes
+      out += `<line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#334155" stroke-width="1.5" />`;
+      out += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#334155" stroke-width="1.5" />`;
+      out += `<text x="${padL + plotW / 2}" y="${height - 5}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#334155">x₁</text>`;
+      out += `<text x="13" y="${padT + plotH / 2}" text-anchor="middle" transform="rotate(-90 13 ${padT + plotH / 2})" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#334155">x₂</text>`;
+
+      // Plot base constraint lines: 5x1 + 7x2 = 40 and 4x1 + 2x2 = 24
+      // Line 1: x1 = 0 -> x2 = 40/7; x2 = 0 -> x1 = 8
+      out += `<line x1="${toSvgX(0)}" y1="${toSvgY(40 / 7)}" x2="${toSvgX(8)}" y2="${toSvgY(0)}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="4 3" />`;
+      // Line 2: x1 = 0 -> x2 = 12; x2 = 0 -> x1 = 6
+      out += `<line x1="${toSvgX(0)}" y1="${toSvgY(12)}" x2="${toSvgX(6)}" y2="${toSvgY(0)}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="4 3" />`;
+
+      // Plot active branching bound cuts if finite
+      if (Number.isFinite(node.bounds.x1_min) && node.bounds.x1_min > 0) {
+        const bx = toSvgX(node.bounds.x1_min);
+        out += `<line x1="${bx}" y1="${padT}" x2="${bx}" y2="${padT + plotH}" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="3 2" />`;
+      }
+      if (Number.isFinite(node.bounds.x1_max)) {
+        const bx = toSvgX(node.bounds.x1_max);
+        out += `<line x1="${bx}" y1="${padT}" x2="${bx}" y2="${padT + plotH}" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="3 2" />`;
+      }
+      if (Number.isFinite(node.bounds.x2_min) && node.bounds.x2_min > 0) {
+        const by = toSvgY(node.bounds.x2_min);
+        out += `<line x1="${padL}" y1="${by}" x2="${padL + plotW}" y2="${by}" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="3 2" />`;
+      }
+      if (Number.isFinite(node.bounds.x2_max)) {
+        const by = toSvgY(node.bounds.x2_max);
+        out += `<line x1="${padL}" y1="${by}" x2="${padL + plotW}" y2="${by}" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="3 2" />`;
+      }
+
+      // Draw feasible polygon for this node
+      if (node.vertices && node.vertices.length >= 3) {
+        const ptsAttr = node.vertices.map((v) => `${toSvgX(v.x)},${toSvgY(v.y)}`).join(' ');
+        out += `<polygon points="${ptsAttr}" fill="rgba(37, 99, 235, 0.18)" stroke="#2563eb" stroke-width="2" />`;
+      }
+
+      // Draw feasible integer lattice points inside base constraints
+      const baseOnly = [...BASE_CONSTRAINTS, ...boundsToInequalities(DEFAULT_ROOT_BOUNDS)];
+      for (let ix = 0; ix <= Math.floor(maxX); ix++) {
+        for (let iy = 0; iy <= Math.floor(maxY); iy++) {
+          if (isFeasiblePoint({ x: ix, y: iy }, baseOnly)) {
+            const insideNode = isFeasiblePoint({ x: ix, y: iy }, [...BASE_CONSTRAINTS, ...boundsToInequalities(node.bounds)]);
+            out += `<circle cx="${toSvgX(ix)}" cy="${toSvgY(iy)}" r="3" fill="${insideNode ? '#0f172a' : '#cbd5e1'}" />`;
+          }
+        }
+      }
+
+      // Plot LP optimum point for this node if feasible
+      if (node.lpStatus === 'optimal' && node.x1 !== null && node.x2 !== null) {
+        const px = toSvgX(node.x1);
+        const py = toSvgY(node.x2);
+        const dotColor = node.isInteger ? '#059669' : '#2563eb';
+        out += `<circle cx="${px}" cy="${py}" r="6" fill="${dotColor}" stroke="#ffffff" stroke-width="2" />`;
+        out += `<text x="${Math.min(width - 75, px + 8)}" y="${Math.max(padT + 12, py - 6)}" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="${dotColor}">
+          (${fmtNum(node.x1, 2)}, ${fmtNum(node.x2, 2)})
+        </text>`;
+      }
+
+      svg.innerHTML = out;
+      document.getElementById('plotCoordsCaption').textContent = formatBoundsText(node.bounds);
+    }
+
+    function renderStepLog() {
+      const container = document.getElementById('stepLogContainer');
+      const badge = document.getElementById('logCountBadge');
+      const visibleSteps = currentStepIndex >= 0 ? plan.steps.slice(0, currentStepIndex + 1) : [];
+
+      badge.textContent = `${visibleSteps.length} / ${plan.steps.length} steps`;
+
+      if (visibleSteps.length === 0) {
+        container.innerHTML = `
+          <div class="text-xs text-slate-400 italic py-8 text-center">
+            Step-by-step decisions, LP relaxations, branching cuts, and pruning events will appear here.
+          </div>
+        `;
+        return;
+      }
+
+      const styleMap = {
+        branch: 'border-blue-200 bg-blue-50/60 text-slate-800',
+        incumbent: 'border-emerald-300 bg-emerald-50/80 text-slate-900',
+        prune_bound: 'border-amber-200 bg-amber-50/60 text-slate-800',
+        prune_int: 'border-amber-200 bg-amber-50/60 text-slate-800',
+        prune_inf: 'border-rose-200 bg-rose-50/60 text-slate-800',
+        info: 'border-slate-200 bg-slate-50 text-slate-800'
+      };
+
+      container.innerHTML = visibleSteps
+        .map((st, idx) => {
+          const isCurrent = idx === currentStepIndex;
+          const cls = styleMap[st.logType] || styleMap.info;
+          const ring = isCurrent ? 'ring-2 ring-blue-500' : '';
+          return `
+            <button type="button" data-step-idx="${idx}"
+              class="w-full text-left rounded-xl border p-3 transition cursor-pointer ${cls} ${ring}">
+              <div class="flex items-center justify-between text-[11px] font-mono mb-1">
+                <span class="font-bold text-slate-700">Step #${st.stepNumber} • Node #${st.focusNodeId}</span>
+                <span class="text-slate-500">
+                  LB: ${st.lb !== null ? fmtNum(st.lb, 1) : '−∞'} | UB: ${st.ub !== null ? fmtNum(st.ub, 1) : '—'}
+                </span>
+              </div>
+              <div class="text-xs leading-relaxed">${escapeHtml(st.message)}</div>
+            </button>
+          `;
+        })
+        .join('');
+
+      // Attach click-to-jump-to-step handlers
+      container.querySelectorAll('button[data-step-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-step-idx'));
+          currentStepIndex = idx;
+          selectedNodeId = plan.steps[idx].focusNodeId;
+          renderAll();
+        });
+      });
+
+      // Scroll active step into view
+      const activeBtn = container.querySelector(`button[data-step-idx="${currentStepIndex}"]`);
+      if (activeBtn) {
+        activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeXml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    /**
+     * ============================================================================
+     * 5. EVENT LISTENERS (PLAYBACK, BOUNDS EDITOR, MODAL & KEYBOARD SHORTCUTS)
+     * ============================================================================
+     */
+    document.getElementById('btnStepForward').addEventListener('click', stepForward);
+    document.getElementById('btnStepBack').addEventListener('click', stepBackward);
+    document.getElementById('btnRunAll').addEventListener('click', runAll);
+    document.getElementById('btnReset').addEventListener('click', resetSimulation);
+
+    document.getElementById('btnApplyBounds').addEventListener('click', () => {
+      const x1MinRaw = document.getElementById('inputX1Min').value.trim();
+      const x1MaxRaw = document.getElementById('inputX1Max').value.trim();
+      const x2MinRaw = document.getElementById('inputX2Min').value.trim();
+      const x2MaxRaw = document.getElementById('inputX2Max').value.trim();
+
+      rootBounds = {
+        x1_min: x1MinRaw === '' ? 0 : Number(x1MinRaw),
+        x1_max: x1MaxRaw === '' ? Infinity : Number(x1MaxRaw),
+        x2_min: x2MinRaw === '' ? 0 : Number(x2MinRaw),
+        x2_max: x2MaxRaw === '' ? Infinity : Number(x2MaxRaw)
+      };
+
+      // Guard against NaN
+      if (Number.isNaN(rootBounds.x1_min)) rootBounds.x1_min = 0;
+      if (Number.isNaN(rootBounds.x1_max)) rootBounds.x1_max = Infinity;
+      if (Number.isNaN(rootBounds.x2_min)) rootBounds.x2_min = 0;
+      if (Number.isNaN(rootBounds.x2_max)) rootBounds.x2_max = Infinity;
+
+      rebuildAll();
+    });
+
+    document.getElementById('btnDefaultBounds').addEventListener('click', () => {
+      document.getElementById('inputX1Min').value = '0';
+      document.getElementById('inputX1Max').value = '';
+      document.getElementById('inputX2Min').value = '0';
+      document.getElementById('inputX2Max').value = '';
+      rootBounds = { ...DEFAULT_ROOT_BOUNDS };
+      rebuildAll();
+    });
+
+    // GitHub Pages Modal Controls
+    const guideModal = document.getElementById('guideModal');
+    const openGuide = () => {
+      guideModal.classList.remove('hidden');
+      guideModal.classList.add('flex');
+    };
+    const closeGuide = () => {
+      guideModal.classList.add('hidden');
+      guideModal.classList.remove('flex');
+      document.getElementById('copyStatusMsg').textContent = '';
+    };
+
+    document.getElementById('btnOpenGuide').addEventListener('click', openGuide);
+    document.getElementById('btnCloseGuide').addEventListener('click', closeGuide);
+    document.getElementById('btnDoneGuide').addEventListener('click', closeGuide);
+    guideModal.addEventListener('click', (e) => {
+      if (e.target === guideModal) closeGuide();
+    });
+
+    document.getElementById('btnCopySource').addEventListener('click', () => {
+      const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const statusEl = document.getElementById('copyStatusMsg');
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = fullHtml;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        statusEl.textContent = 'Copied full index.html source to clipboard!';
+      } catch (err) {
+        statusEl.textContent = 'Unable to auto-copy; select and copy from your editor.';
+      }
+    });
+
+    // Keyboard navigation for convenience (ArrowRight / ArrowLeft)
+    document.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepForward();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepBackward();
+      }
+    });
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', () => {
+      rebuildAll();
+    });
+  </script>
+</body>
+</html>
